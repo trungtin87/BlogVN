@@ -880,7 +880,10 @@ export function MarkdownEditor({
   const buildCurrentPostObject = (source: 'local' | 'github'): BlogPost => {
     const finalTitle = title.trim() || 'Chưa đặt tên';
     const finalSlug = slugifyVietnamese(slug || finalTitle);
-    const safeExcerpt = excerpt.trim() || markdownBody.slice(0, 140).replace(/\s+/g, ' ');
+    const safeExcerpt =
+      source === 'local' && initialPost?.importKind === 'plain-md'
+        ? excerpt.trim()
+        : excerpt.trim() || markdownBody.slice(0, 140).replace(/\s+/g, ' ');
     const raw = composeMarkdownWithFrontmatter({
       title: finalTitle,
       date,
@@ -898,7 +901,10 @@ export function MarkdownEditor({
     });
 
     return {
-      id: existingSha || `local-${collection}-${finalSlug}`,
+      id:
+        existingSha ||
+        (initialPost?.source === 'local' ? initialPost.id : undefined) ||
+        `local-${collection}-${finalSlug}`,
       collection,
       slug: finalSlug,
       title: finalTitle,
@@ -910,6 +916,7 @@ export function MarkdownEditor({
       draft,
       markdownBody,
       rawContent: raw,
+      rawFrontmatter: initialPost?.rawFrontmatter,
       path: computedPath,
       sha: existingSha,
       source,
@@ -927,6 +934,7 @@ export function MarkdownEditor({
       seoDescription: seoDescription.trim() || undefined,
       canonicalUrl: canonicalUrl.trim() || undefined,
       noindex,
+      importKind: initialPost?.importKind,
     };
   };
 

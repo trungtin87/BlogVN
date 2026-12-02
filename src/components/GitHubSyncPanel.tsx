@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   FileCode2,
+  FileText,
   FolderGit2,
   FolderOpen,
   GitBranch,
@@ -44,11 +45,12 @@ import {
   normalizeAstroTemplateId,
   sanitizeThemeCustomColors,
 } from '../data/themes';
-import { formatDisplayDate } from '../utils/markdown';
+import { estimateReadingStats, formatDisplayDate } from '../utils/markdown';
 import { ghCreateStarterPagesSite, ghDeployAstroTemplate } from '../utils/githubClient';
 import {
   exportSiteBackupZip,
   importBackupZip,
+  importMarkdownFiles,
   importWordPressXml,
 } from '../utils/backupZip';
 import { MediaLibraryModal } from './MediaLibraryModal';
@@ -80,12 +82,13 @@ interface GitHubSyncPanelProps {
   onLoadMorePosts?: () => void;
   onRefreshSchedules: () => Promise<void>;
   onUpdateConfig: (next: BlogConfig | ((prev: BlogConfig) => BlogConfig)) => void;
-  onImportPosts?: (posts: BlogPost[]) => void;
+  onImportPosts?: (posts: BlogPost[], customMessage?: string) => void;
   onImportConfig?: (config: Partial<BlogConfig>) => void;
   onDeployedToGitHub?: (message: string, commitUrl?: string) => void;
   onScheduleDeletePost: (post: BlogPost, scheduledAtIso: string) => Promise<void>;
   onEditPost: (post: BlogPost) => void;
   onDeletePost: (post: BlogPost) => Promise<void>;
+  onDeleteLocalDraft?: (post: BlogPost) => void;
   onConnectOAuth: () => Promise<void>;
   onLogoutOAuth: () => Promise<void>;
   onSavePersonalPat: (token: string) => Promise<void>;
@@ -129,6 +132,7 @@ export function GitHubSyncPanel({
   onScheduleDeletePost,
   onEditPost,
   onDeletePost,
+  onDeleteLocalDraft,
   onConnectOAuth,
   onLogoutOAuth,
   onSavePersonalPat,
@@ -149,6 +153,7 @@ export function GitHubSyncPanel({
   const [collectionFilter, setCollectionFilter] = useState<'all' | BlogCollection>('all');
   const [showMediaLibrary, setShowMediaLibrary] = useState(false);
 
+  const mdImportRef = useRef<HTMLInputElement | null>(null);
   const zipImportRef = useRef<HTMLInputElement | null>(null);
   const wpImportRef = useRef<HTMLInputElement | null>(null);
   const [isProcessingBackup, setIsProcessingBackup] = useState(false);
@@ -249,6 +254,47 @@ export function GitHubSyncPanel({
     }
   };
 
+  const handleImportMarkdownFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const selectedFiles = Array.from(files);
+    e.target.value = '';
+    setBackupError(null);
+    setBackupStatus(null);
+    setIsProcessingBackup(true);
+    try {
+      const existingSlugs = localPosts.map((p) => `${p.collection}:${p.slug}`);
+      const res = await importMarkdownFiles(selectedFiles, existingSlugs);
+      if (res.posts.length === 0) {
+        setBackupError(
+          res.failedFiles.length > 0
+            ? `Không thể nhập tệp: ${res.failedFiles.join(', ')}. Chỉ hỗ trợ tệp .md / .mdx / .markdown có nội dung.`
+            : 'Không tìm thấy nội dung Markdown hợp lệ trong các tệp đã chọn.'
+        );
+        return;
+      }
+
+      const parts: string[] = [];
+      if (res.astroReadyCount > 0) {
+        parts.push(`${res.astroReadyCount} tệp đã có chuẩn Astro (nhập nguyên cấu trúc)`);
+      }
+      if (res.plainMdCount > 0) {
+        parts.push(`${res.plainMdCount} tệp MD thường (mở "Biên soạn / SEO" để tự tối ưu)`);
+      }
+      const summary = `Đã nhập ${res.posts.length} tệp vào Bài viết tạm: ${parts.join(', ')}.`;
+      onImportPosts?.(res.posts, summary);
+      setBackupStatus(summary);
+
+      if (res.failedFiles.length > 0) {
+        setBackupError(`Một số tệp không hợp lệ hoặc trống đã được bỏ qua: ${res.failedFiles.join(', ')}`);
+      }
+    } catch (err: any) {
+      setBackupError(err?.message || 'Không thể đọc tệp Markdown.');
+    } finally {
+      setIsProcessingBackup(false);
+    }
+  };
+
   const handleImportWordPressFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -264,7 +310,7 @@ export function GitHubSyncPanel({
       }
       onImportPosts?.(imported);
       setBackupStatus(
-        `Đã chuyển đổi ${imported.length} bài viết từ WordPress XML sang Markdown (Bản nháp).`
+        `Đã chuyển đổi ${imported.length} bài viết từ WordPress XML sang Markdown (Bài viết tạm).`
       );
     } catch (err: any) {
       setBackupError(err?.message || 'Không thể phân tích tệp WordPress .xml.');
@@ -1087,7 +1133,7 @@ export function GitHubSyncPanel({
           </div>
         </div>
 
-        {/* Media Library, Backup Export/Import (.zip) & WordPress Migration (.xml) */}
+        {/* Media Library, Markdown Import, Backup Export/Import (.zip) & WordPress Migration (.xml) */}
         <div
           style={{
             borderColor: palette.border,
@@ -1108,15 +1154,23 @@ export function GitHubSyncPanel({
               </div>
               <div>
                 <h2 style={{ fontFamily: fonts.display }} className="text-lg sm:text-xl font-bold">
-                  Thư viện Media, Sao lưu (.zip) &amp; WordPress (.xml)
+                  Thư viện Media, Nhập &amp; Sao lưu
                 </h2>
                 <p style={{ color: palette.textSecondary }} className="text-xs sm:text-sm mt-1">
-                  Duyệt ảnh đã tải lên repo, xuất bản sao lưu ZIP hoặc nhập dữ liệu từ WordPress.
+                  Duyệt ảnh đã tải lên repo, nhập tệp Markdown (.md) vào bài viết tạm, xuất/nhập bản sao lưu (.zip) hoặc dữ liệu WordPress (.xml).
                 </p>
               </div>
             </div>
           </div>
 
+          <input
+            ref={mdImportRef}
+            type="file"
+            accept=".md,.mdx,.markdown,text/markdown,text/plain"
+            multiple
+            className="hidden"
+            onChange={(e) => void handleImportMarkdownFiles(e)}
+          />
           <input
             ref={zipImportRef}
             type="file"
@@ -1132,7 +1186,7 @@ export function GitHubSyncPanel({
             onChange={(e) => void handleImportWordPressFile(e)}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <button
               type="button"
               onClick={() => setShowMediaLibrary(true)}
@@ -1145,6 +1199,21 @@ export function GitHubSyncPanel({
             >
               <FolderOpen className="w-4 h-4" style={{ color: palette.link }} />
               Thư viện Media Repo
+            </button>
+
+            <button
+              type="button"
+              onClick={() => mdImportRef.current?.click()}
+              disabled={isProcessingBackup}
+              style={{
+                borderColor: palette.border,
+                backgroundColor: palette.canvas,
+                color: palette.textPrimary,
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] text-xs sm:text-sm font-semibold rounded-xl border cursor-pointer hover:opacity-85 disabled:opacity-50 whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4" style={{ color: palette.link }} />
+              Nhập Markdown (.md)
             </button>
 
             <button
@@ -1196,9 +1265,26 @@ export function GitHubSyncPanel({
             </button>
           </div>
 
+          <p style={{ color: palette.textMuted }} className="text-xs leading-relaxed">
+            Hỗ trợ chọn nhiều tệp <code style={{ fontFamily: fonts.mono }}>.md</code> cùng lúc đưa vào bài viết tạm: tệp đã có sẵn chuẩn Astro sẽ được giữ nguyên cấu trúc; tệp Markdown thường sẽ để trống thông số SEO để bạn chủ động biên tập và tối ưu.
+          </p>
+
           {backupStatus && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs">
-              {backupStatus}
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span>{backupStatus}</span>
+              {localPosts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('local-drafts-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="font-semibold underline underline-offset-4 cursor-pointer shrink-0"
+                >
+                  Xem bài viết tạm ({localPosts.length})
+                </button>
+              )}
             </div>
           )}
           {backupError && (
@@ -1433,6 +1519,7 @@ export function GitHubSyncPanel({
         {/* Local Drafts Section (if any) */}
         {localPosts.length > 0 && (
           <div
+            id="local-drafts-section"
             style={{
               borderColor: palette.border,
               backgroundColor: palette.surfaceElevated,
@@ -1444,35 +1531,80 @@ export function GitHubSyncPanel({
               className="px-5 sm:px-6 py-4 border-b"
             >
               <h2 style={{ fontFamily: fonts.display }} className="text-lg font-bold">
-                Bản nháp lưu cục bộ ({localPosts.length})
+                Bản nháp &amp; Bài viết tạm ({localPosts.length})
               </h2>
+              <p style={{ color: palette.textMuted }} className="text-xs mt-0.5">
+                Lưu cục bộ trên thiết bị — mở từng bài để rà soát nội dung, tối ưu SEO và đăng lên GitHub.
+              </p>
             </div>
             <div style={{ borderColor: palette.border }} className="divide-y">
-              {localPosts.map((post) => (
-                <div
-                  key={post.id}
-                  style={{ borderColor: palette.border }}
-                  className="px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm truncate">{post.title}</div>
-                    <div style={{ color: palette.textMuted, fontFamily: fonts.mono }} className="text-xs mt-1">
-                      {COLLECTION_LABELS[post.collection]?.label} · {post.path}
+              {localPosts.map((post) => {
+                const wordStats = estimateReadingStats(post.markdownBody || '');
+                const formatTag =
+                  post.importKind === 'astro'
+                    ? 'Chuẩn Astro'
+                    : post.importKind === 'plain-md'
+                    ? 'MD · Tự SEO'
+                    : 'Bản nháp';
+                return (
+                  <div
+                    key={post.id}
+                    style={{ borderColor: palette.border }}
+                    className="px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm sm:text-base truncate">{post.title}</div>
+                      <div
+                        style={{ color: palette.textMuted, fontFamily: fonts.mono }}
+                        className="text-xs mt-1 flex flex-wrap items-center gap-2"
+                      >
+                        <span>{COLLECTION_LABELS[post.collection]?.label}</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            post.importKind === 'astro'
+                              ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                              : post.importKind === 'plain-md'
+                              ? 'text-amber-600 dark:text-amber-400 font-medium'
+                              : ''
+                          }
+                        >
+                          {formatTag}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{wordStats.words} từ</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate max-w-full">{post.path}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onEditPost(post)}
+                        style={{
+                          backgroundColor: palette.accent,
+                          color: palette.accentText,
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 min-h-[40px] text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        {post.importKind === 'plain-md' ? 'Biên soạn & SEO' : 'Tiếp tục viết'}
+                      </button>
+                      {onDeleteLocalDraft && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteLocalDraft(post)}
+                          aria-label={`Xoá bản nháp ${post.title}`}
+                          style={{ borderColor: palette.border, color: palette.textMuted }}
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg border hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onEditPost(post)}
-                    style={{
-                      backgroundColor: palette.accent,
-                      color: palette.accentText,
-                    }}
-                    className="px-3 min-h-[40px] text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-                  >
-                    Tiếp tục viết
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

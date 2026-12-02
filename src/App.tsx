@@ -745,7 +745,7 @@ export default function App() {
     });
   };
 
-  const handleImportPosts = (importedPosts: BlogPost[]) => {
+  const handleImportPosts = (importedPosts: BlogPost[], customMessage?: string) => {
     if (importedPosts.length === 0) return;
     setLocalDrafts((prev) => {
       const incomingIds = new Set(importedPosts.map((p) => p.id));
@@ -756,7 +756,17 @@ export default function App() {
       return [...importedPosts, ...kept];
     });
     showBanner({
-      message: `Đã nhập ${importedPosts.length} bài viết vào Bản nháp trên máy.`,
+      message:
+        customMessage || `Đã nhập ${importedPosts.length} bài viết vào Bản nháp trên máy.`,
+    });
+  };
+
+  const handleDeleteLocalDraft = (draftPost: BlogPost) => {
+    setLocalDrafts((prev) =>
+      prev.filter((p) => p.id !== draftPost.id && !(p.collection === draftPost.collection && p.slug === draftPost.slug))
+    );
+    showBanner({
+      message: `Đã xoá bản nháp cục bộ "${draftPost.title}".`,
     });
   };
 
@@ -1098,6 +1108,7 @@ export default function App() {
             onScheduleDeletePost={handleScheduleDeletePost}
             onEditPost={handleEditPost}
             onDeletePost={handleDeletePost}
+            onDeleteLocalDraft={handleDeleteLocalDraft}
             onConnectOAuth={handleConnectOAuth}
             onLogoutOAuth={handleLogoutOAuth}
             onSavePersonalPat={handleSavePersonalPat}

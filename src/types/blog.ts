@@ -92,6 +92,7 @@ export interface BlogPost {
   formats?: string[];
   publishYear?: number;
   featured?: boolean;
+  importKind?: 'astro' | 'plain-md';
 }
 
 export type AstroTemplateId =
